@@ -4,9 +4,10 @@
     ParamInfoDatabase.h
     Author: Aitor
 
-    Base de datos de descripciones didacticas para cada parametro. Se consulta
-    mediante getInfo(paramID), con normalizacion automatica de prefijos
-    (OSC1/OSC2 -> OSC, LFO1/LFO2 -> LFO) cuando la descripcion es comun.
+    Base de datos de informacion didactica organizada por COMPONENTE.
+    Cada componente tiene su descripcion general y una lista de secciones,
+    una por parametro. Cada seccion contiene description, effectUp, effectDown
+    y tips. Algunas secciones tienen sub-items colapsables (ej: tipos de onda).
 
   ==============================================================================
 */
@@ -15,22 +16,44 @@
 
 #include <JuceHeader.h>
 
-struct ParamInfo
-{
-    juce::String displayName;   // ej: "Filter Cutoff"
-    juce::String category;      // ej: "Filter"
-    juce::String description;   // que hace el parametro
-    juce::String effectUp;      // efecto al subir
-    juce::String effectDown;    // efecto al bajar
-    juce::String tips;          // consejos / casos de uso
-
-    bool isValid() const { return displayName.isNotEmpty(); }
-};
-
 namespace ParamInfoDatabase {
 
-// Devuelve la info de un parametro por su ID del APVTS. Si no se encuentra,
-// devuelve un ParamInfo con displayName vacio (.isValid() == false).
-ParamInfo getInfo(const juce::String& paramID);
+struct SubItem
+{
+    juce::String title;
+    juce::String body;
+};
+
+struct Section
+{
+    juce::String paramID;        // ID del APVTS asociado (opcional)
+    juce::String header;         // titulo de la seccion (ej: "Octave")
+    juce::String description;    // descripcion general
+    juce::String effectUp;       // efecto al subir (solo knobs continuos)
+    juce::String effectDown;     // efecto al bajar (solo knobs continuos)
+    juce::String tips;           // consejos / casos de uso
+    std::vector<SubItem> subItems; // opcional: sub-secciones colapsables
+};
+
+struct ComponentInfo
+{
+    juce::String key;            // "OSC", "MIXER", "LFO", "MENV"
+    juce::String title;          // "Oscillator", "Mixer", "LFO"
+    juce::String description;    // descripcion general del componente
+    std::vector<Section> sections;
+};
+
+// Obtiene la info de un componente por su clave. nullptr si no existe.
+const ComponentInfo* getComponentInfo(const juce::String& componentKey);
+
+// Resultado de buscar a que componente y seccion pertenece un paramID.
+struct ParamLocation
+{
+    juce::String componentKey;
+    int          sectionIndex = -1;
+    bool isValid() const { return componentKey.isNotEmpty(); }
+};
+
+ParamLocation findParam(const juce::String& paramID);
 
 } // namespace ParamInfoDatabase

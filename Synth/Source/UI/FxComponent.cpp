@@ -13,6 +13,7 @@
 
 #include <JuceHeader.h>
 #include "FxComponent.h"
+#include "ParamInfoManager.h"
 
 //==============================================================================
 // FxBlock: encapsula un efecto generico con titulo, on/off, knobs y un
@@ -23,27 +24,29 @@ class FxComponent::FxBlock : public juce::Component, private juce::Timer
 public:
     enum class Kind { Chorus, Delay, Reverb };
 
-    FxBlock(Kind k, juce::AudioProcessorValueTreeState& apvtsRef)
+    FxBlock(Kind k, juce::AudioProcessorValueTreeState& apvtsRef,
+            ParamInfoManager* infoManager = nullptr)
         : kind(k), apvts(apvtsRef)
     {
         const char* titleStr  = "";
         const char* enableID  = "";
+        const char* componentKey = "";
         switch (kind)
         {
-            case Kind::Chorus: titleStr = "CHORUS"; enableID = "CHORUS_ON"; break;
-            case Kind::Delay:  titleStr = "DELAY";  enableID = "DELAY_ON";  break;
-            case Kind::Reverb: titleStr = "REVERB"; enableID = "REVERB_ON"; break;
+            case Kind::Chorus: titleStr = "CHORUS"; enableID = "CHORUS_ON"; componentKey = "CHORUS"; break;
+            case Kind::Delay:  titleStr = "DELAY";  enableID = "DELAY_ON";  componentKey = "DELAY";  break;
+            case Kind::Reverb: titleStr = "REVERB"; enableID = "REVERB_ON"; componentKey = "REVERB"; break;
         }
 
         titleLabel.setText(titleStr, juce::dontSendNotification);
         titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
-        titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff7a9dff));
+        titleLabel.setColour(juce::Label::textColourId, juce::Colours::lightblue);
         addAndMakeVisible(titleLabel);
 
         onBtn.setButtonText("ON");
         onBtn.setClickingTogglesState(true);
         onBtn.setColour(juce::TextButton::buttonColourId,   juce::Colour(0xff2a2a3a));
-        onBtn.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff7a9dff));
+        onBtn.setColour(juce::TextButton::buttonOnColourId, juce::Colours::lightblue);
         onBtn.setColour(juce::TextButton::textColourOffId,  juce::Colours::lightgrey);
         onBtn.setColour(juce::TextButton::textColourOnId,   juce::Colours::white);
         addAndMakeVisible(onBtn);
@@ -70,6 +73,33 @@ public:
                 makeKnob(k3, k3L, "Width", "REVERB_WIDTH", "");
                 makeKnob(k4, k4L, "Mix",   "REVERB_MIX",   "");
                 break;
+        }
+
+        // Registro en el sistema de info didactica (click derecho)
+        if (infoManager != nullptr)
+        {
+            infoManager->attachComponentBackground(*this, componentKey);
+            infoManager->attachTo(onBtn, enableID);
+            switch (kind)
+            {
+                case Kind::Chorus:
+                    infoManager->attachTo(k1, "CHORUS_RATE");
+                    infoManager->attachTo(k2, "CHORUS_DEPTH");
+                    infoManager->attachTo(k3, "CHORUS_FB");
+                    infoManager->attachTo(k4, "CHORUS_MIX");
+                    break;
+                case Kind::Delay:
+                    infoManager->attachTo(k1, "DELAY_TIME");
+                    infoManager->attachTo(k2, "DELAY_FB");
+                    infoManager->attachTo(k3, "DELAY_MIX");
+                    break;
+                case Kind::Reverb:
+                    infoManager->attachTo(k1, "REVERB_SIZE");
+                    infoManager->attachTo(k2, "REVERB_DAMP");
+                    infoManager->attachTo(k3, "REVERB_WIDTH");
+                    infoManager->attachTo(k4, "REVERB_MIX");
+                    break;
+            }
         }
 
         startTimerHz(20);
@@ -135,7 +165,7 @@ private:
     {
         s.setSliderStyle(juce::Slider::SliderStyle::RotaryHorizontalVerticalDrag);
         s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 14);
-        s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colour(0xff7a9dff));
+        s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colours::lightblue);
         s.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff3a3a50));
         s.setColour(juce::Slider::thumbColourId,               juce::Colours::white);
         s.setColour(juce::Slider::textBoxTextColourId,         juce::Colours::white);
@@ -218,7 +248,7 @@ private:
             if (i == 0) chorused.startNewSubPath(x, y);
             else        chorused.lineTo(x, y);
         }
-        g.setColour(juce::Colour(0xff7a9dff).withAlpha(alpha));
+        g.setColour(juce::Colours::lightblue.withAlpha(alpha));
         g.strokePath(chorused, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved));
     }
 
@@ -263,7 +293,7 @@ private:
             else
             {
                 const float echoIntensity = currentAmp * mix;
-                g.setColour(juce::Colour(0xff7a9dff).withAlpha(alpha * juce::jmin(1.0f, echoIntensity * 1.4f)));
+                g.setColour(juce::Colours::lightblue.withAlpha(alpha * juce::jmin(1.0f, echoIntensity * 1.4f)));
                 g.drawLine(echoX, baseY, echoX, baseY - h, 1.5f);
             }
             currentAmp *= fb;
@@ -316,7 +346,7 @@ private:
             const float amp = std::pow(1.0f - t2, 1.0f + (1.0f - damping) * 2.0f);
             const float h = amp * maxH * (0.5f + 0.5f * rng.nextFloat()) * mix;
 
-            g.setColour(juce::Colour(0xff7a9dff).withAlpha(alpha * juce::jmin(1.0f, amp + 0.1f)));
+            g.setColour(juce::Colours::lightblue.withAlpha(alpha * juce::jmin(1.0f, amp + 0.1f)));
             g.drawLine(x, baseY, x, baseY - h, 1.0f);
         }
 
@@ -345,11 +375,12 @@ private:
 };
 
 //==============================================================================
-FxComponent::FxComponent(juce::AudioProcessorValueTreeState& apvts)
+FxComponent::FxComponent(juce::AudioProcessorValueTreeState& apvts,
+                         ParamInfoManager* infoManager)
 {
-    chorusBlock = std::make_unique<FxBlock>(FxBlock::Kind::Chorus, apvts);
-    delayBlock  = std::make_unique<FxBlock>(FxBlock::Kind::Delay,  apvts);
-    reverbBlock = std::make_unique<FxBlock>(FxBlock::Kind::Reverb, apvts);
+    chorusBlock = std::make_unique<FxBlock>(FxBlock::Kind::Chorus, apvts, infoManager);
+    delayBlock  = std::make_unique<FxBlock>(FxBlock::Kind::Delay,  apvts, infoManager);
+    reverbBlock = std::make_unique<FxBlock>(FxBlock::Kind::Reverb, apvts, infoManager);
     addAndMakeVisible(*chorusBlock);
     addAndMakeVisible(*delayBlock);
     addAndMakeVisible(*reverbBlock);

@@ -15,7 +15,7 @@ ModEnvComponent::ModEnvComponent(juce::AudioProcessorValueTreeState& apvts,
 {
     titleLabel.setText("MOD ENV", juce::dontSendNotification);
     titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff8effc1));
+    titleLabel.setColour(juce::Label::textColourId, juce::Colours::magenta);
     addAndMakeVisible(titleLabel);
 
     setSliderParams(attackSlider);
@@ -48,11 +48,12 @@ ModEnvComponent::ModEnvComponent(juce::AudioProcessorValueTreeState& apvts,
 
     visualizer = std::make_unique<AdsrVisualizer>(
         apvts, "MENV_ATTACK", "MENV_DECAY", "MENV_SUSTAIN", "MENV_RELEASE",
-        juce::Colour(0xff8effc1));
+        juce::Colours::magenta);
     addAndMakeVisible(*visualizer);
 
     if (infoManager != nullptr)
     {
+        infoManager->attachComponentBackground(*this, "MENV");
         infoManager->attachTo(attackSlider,  "MENV_ATTACK");
         infoManager->attachTo(decaySlider,   "MENV_DECAY");
         infoManager->attachTo(sustainSlider, "MENV_SUSTAIN");
@@ -60,6 +61,25 @@ ModEnvComponent::ModEnvComponent(juce::AudioProcessorValueTreeState& apvts,
         infoManager->attachTo(depthSlider,   "MENV_DEPTH");
         infoManager->attachTo(destBox,       "MENV_DEST");
     }
+
+    // Atenuacion visual cuando Dest = None (indice 0).
+    auto updateModEnvEnabled = [this]()
+    {
+        const int idx = destBox.getSelectedItemIndex();
+        const bool active = (idx > 0);
+        attackSlider.setEnabled(active);
+        decaySlider.setEnabled(active);
+        sustainSlider.setEnabled(active);
+        releaseSlider.setEnabled(active);
+        depthSlider.setEnabled(active);
+        attackLabel.setEnabled(active);
+        decayLabel.setEnabled(active);
+        sustainLabel.setEnabled(active);
+        releaseLabel.setEnabled(active);
+        depthLabel.setEnabled(active);
+    };
+    destBox.onChange = updateModEnvEnabled;
+    updateModEnvEnabled();
 }
 
 ModEnvComponent::~ModEnvComponent() {}
@@ -132,7 +152,7 @@ void ModEnvComponent::setSliderParams(juce::Slider& s)
 {
     s.setSliderStyle(juce::Slider::SliderStyle::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 14);
-    s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colour(0xff8effc1));
+    s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colours::magenta);
     s.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff3a3a50));
     s.setColour(juce::Slider::thumbColourId,               juce::Colours::white);
     s.setColour(juce::Slider::textBoxTextColourId,         juce::Colours::white);

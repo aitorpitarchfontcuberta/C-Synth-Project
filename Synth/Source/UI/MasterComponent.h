@@ -13,10 +13,13 @@
 #include "VelocityCurveVisualizer.h"
 #include "GlideVisualizer.h"
 
+class ParamInfoManager;
+
 class MasterComponent : public juce::Component
 {
 public:
-    MasterComponent(juce::AudioProcessorValueTreeState& apvts);
+    MasterComponent(juce::AudioProcessorValueTreeState& apvts,
+                    ParamInfoManager* infoManager = nullptr);
     ~MasterComponent() override;
 
     void paint(juce::Graphics&) override;

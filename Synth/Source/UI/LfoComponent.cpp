@@ -8,15 +8,17 @@
 
 #include <JuceHeader.h>
 #include "LfoComponent.h"
+#include "ParamInfoManager.h"
 
 LfoComponent::LfoComponent(juce::AudioProcessorValueTreeState& apvts,
                            const juce::String& titleText,
-                           const juce::String& paramPrefix)
+                           const juce::String& paramPrefix,
+                           ParamInfoManager* infoManager)
     : title(titleText)
 {
     titleLabel.setText(title, juce::dontSendNotification);
     titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xffffaa55));
+    titleLabel.setColour(juce::Label::textColourId, juce::Colours::red);
     addAndMakeVisible(titleLabel);
 
     juce::StringArray waves { "Sine","Triangle","Saw","Square","S&H" };
@@ -48,8 +50,33 @@ LfoComponent::LfoComponent(juce::AudioProcessorValueTreeState& apvts,
         paramPrefix + "_WAVE",
         paramPrefix + "_RATE",
         paramPrefix + "_DEPTH",
-        juce::Colour(0xffffaa55));
+        juce::Colours::red);
     addAndMakeVisible(*waveVis);
+
+    if (infoManager != nullptr)
+    {
+        infoManager->attachComponentBackground(*this, "LFO");
+        infoManager->attachTo(waveBox,    paramPrefix + "_WAVE");
+        infoManager->attachTo(destBox,    paramPrefix + "_DEST");
+        infoManager->attachTo(rateSlider, paramPrefix + "_RATE");
+        infoManager->attachTo(depthSlider, paramPrefix + "_DEPTH");
+    }
+
+    // Atenuacion visual cuando Dest = None (indice 0).
+    auto updateLfoEnabled = [this]()
+    {
+        const int idx = destBox.getSelectedItemIndex();
+        const bool active = (idx > 0); // 0 = None
+        waveBox.setEnabled(active);
+        rateSlider.setEnabled(active);
+        depthSlider.setEnabled(active);
+        waveLabel.setEnabled(active);
+        rateLabel.setEnabled(active);
+        depthLabel.setEnabled(active);
+        if (waveVis) waveVis->setActive(active);
+    };
+    destBox.onChange = updateLfoEnabled;
+    updateLfoEnabled();
 }
 
 LfoComponent::~LfoComponent() {}
@@ -110,7 +137,7 @@ void LfoComponent::setSliderParams(juce::Slider& s)
 {
     s.setSliderStyle(juce::Slider::SliderStyle::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 14);
-    s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colour(0xffffaa55));
+    s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colours::red);
     s.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff3a3a50));
     s.setColour(juce::Slider::thumbColourId,               juce::Colours::white);
     s.setColour(juce::Slider::textBoxTextColourId,         juce::Colours::white);

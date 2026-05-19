@@ -1,0 +1,738 @@
+================================================================================
+    DOCUMENTACIÓN TÉCNICA — SINTETIZADOR SUSTRACTIVO DIDÁCTICO VST3
+              Implementado en C++ con el framework JUCE 7.x
+================================================================================
+
+Versión del documento: 1.0
+Idioma: Español
+Dirigido a: Ingenieros académicos, evaluadores de DSP a nivel universitario
+Convención matemática: LaTeX inline (delimitadores \(...\) para inline,
+                       \[...\] para ecuaciones centradas independientes)
+
+
+================================================================================
+1. INTRODUCCIÓN Y ARQUITECTURA GENERAL
+================================================================================
+
+1.1  Objetivos de diseño
+------------------------------------------------------------------------
+
+El plugin constituye un sintetizador sustractivo VST3 implementado íntegramente
+en C++ sobre el framework JUCE 7.x. Sus objetivos de diseño son dobles:
+
+  a) Pedagógico: cada módulo DSP dispone de un visualizador gráfico en tiempo
+     real que ilustra el comportamiento matemático del parámetro ajustado.
+     Un sistema de información por clic derecho proporciona teoría de síntesis
+     contextualizada para cada parámetro.
+
+  b) Expresivo: a pesar del carácter didáctico, el motor de síntesis es
+     completamente funcional: polifonía de 8 voces, unísono de hasta 7
+     instancias por oscilador, cuatro modos de combinación inter-oscilador,
+     filtro multimodo con drive analógico y cadena de efectos serial.
+
+1.2  Estructura de módulos
+------------------------------------------------------------------------
+
+La arquitectura se organiza en tres capas:
+
+  CAPA DE AUDIO (hilo de audio, tiempo real, sin bloqueos):
+    PluginProcessor  →  Synthesiser (8 × SynthVoice)  →  EffectsChain
+         │
+         └──► ScopeBuffer (SPSC ring buffer → GUI thread)
+
+  CAPA DE DATOS (objetos matemáticos sin estado de GUI):
+    OscData, LfoData, AdsrData, FilterData
+
+  CAPA DE PRESENTACIÓN (hilo de mensaje / GUI):
+    PluginEditor, TabbedComponent (5 pestañas), visualizadores en tiempo real,
+    ParamInfoManager, ParamInfoPanel, PresetBarComponent
+
+El paso de parámetros del hilo de GUI al hilo de audio se realiza
+exclusivamente a través del AudioProcessorValueTreeState (APVTS), que
+gestiona la sincronización mediante operaciones atómicas internas de JUCE.
+
+1.3  Ciclo de procesamiento por bloque
+------------------------------------------------------------------------
+
+En cada llamada a processBlock(buffer, midi):
+
+  1. Se leen todos los parámetros del APVTS mediante getRawParameterValue()->load()
+     — una lectura atómica por parámetro, una sola vez por bloque.
+  2. Los valores leídos se propagan a las 8 voces mediante setXxx().
+  3. Se llama a synth.renderNextBlock(), que itera por las voces activas.
+  4. La mezcla resultante se procesa por la EffectsChain (Chorus → Delay → Reverb).
+  5. Las muestras del canal izquierdo se empujan al ScopeBuffer para la GUI.
+
+
+================================================================================
+2. PROCESAMIENTO DE VOZ Y GENERACIÓN DE SEÑAL (SynthVoice / OscData)
+================================================================================
+
+2.1  Modelo matemático de los osciladores (OscData)
+------------------------------------------------------------------------
+
+Cada instancia de OscData implementa un oscilador de fase acumulada. La
+frecuencia de salida se determina a partir de la nota MIDI tocada, aplicando
+los desplazamientos de octava, semitono, centésima, detune de unísono y
+cualquier modulación adicional de tono:
+
+\[
+  f = f_{\text{MIDI}} \cdot 2^{\,\Delta s / 12}
+\]
+
+donde \(\Delta s\) es el total de semitonos acumulados:
+
+\[
+  \Delta s = 12 \cdot \text{octave} + \text{semi} + \frac{\text{fine}}{100}
+           + \frac{\text{detuneCents}}{100} + \text{extraPitchSemis}
+\]
+
+y \(f_{\text{MIDI}}\) es la frecuencia de la nota MIDI base:
+
+\[
+  f_{\text{MIDI}}(n) = 440 \cdot 2^{(n - 69) / 12} \quad [\text{Hz}]
+\]
+
+El incremento de fase por muestra es:
+
+\[
+  \Delta\varphi = \frac{f}{f_s}
+\]
+
+donde \(f_s\) es la frecuencia de muestreo (p. ej., 44100 Hz o 48000 Hz).
+
+La fase acumulada \(\varphi[k]\) sigue la recurrencia:
+
+\[
+  \varphi[k+1] = \varphi[k] + \Delta\varphi \pmod{1}
+\]
+
+2.2  Formas de onda y antialiasing PolyBLEP
+------------------------------------------------------------------------
+
+Las seis formas de onda se sintetizan a partir de \(t = \varphi[k] \in [0,1)\):
+
+  Senoidal:
+    \[x[k] = \sin(2\pi t)\]
+
+  Triangular:
+    \[x[k] = \begin{cases}
+      -1 + 4t   & \text{si } t < 0.5 \\
+       3 - 4t   & \text{si } t \geq 0.5
+    \end{cases}\]
+
+  Sierra (Sawtooth):
+    \[x[k] = 2t - 1\]
+
+  Cuadrada (Square):
+    \[x[k] = \begin{cases}+1 & t < 0.5 \\ -1 & t \geq 0.5\end{cases}\]
+
+  Pulso de ancho variable (Pulse Width \(w \in [0.05, 0.95]\)):
+    \[x[k] = \begin{cases}+1 & t < w \\ -1 & t \geq w\end{cases}\]
+
+  Ruido blanco:
+    \[x[k] \sim \mathcal{U}(-1, 1)\]
+
+Las ondas sierra, cuadrada y pulso contienen discontinuidades que producen
+aliasing a tasas de muestreo finitas. Se aplica la corrección PolyBLEP
+(Polynomial Band-Limited Step) en cada discontinuidad. La función PolyBLEP
+calcula una corrección polinómica de segundo orden en la vecindad de cada
+salto, en función de la posición normalizada dentro del incremento de fase:
+
+\[
+  \text{polyBlep}(t, \Delta t) =
+  \begin{cases}
+    \displaystyle\frac{t}{\Delta t} + \left(\frac{t}{\Delta t}\right)^2 - 1
+      & \text{si } 0 \leq t < \Delta t \\[6pt]
+    1 + \left(\frac{t-1}{\Delta t}\right)^2 + 2\,\frac{t-1}{\Delta t}
+      & \text{si } 1 - \Delta t < t \leq 1 \\[6pt]
+    0 & \text{en otro caso}
+  \end{cases}
+\]
+
+Para la onda sierra, la corrección se resta en \(t=0\):
+  \[x_{\text{BL}}[k] = x[k] - \text{polyBlep}(t, \Delta t)\]
+
+Para la onda cuadrada, se aplican dos correcciones (en \(t=0\) y \(t=0.5\)):
+  \[x_{\text{BL}}[k] = x[k] + \text{polyBlep}(t, \Delta t) - \text{polyBlep}(t + 0.5 \bmod 1, \Delta t)\]
+
+2.3  Modulación de fase (FM)
+------------------------------------------------------------------------
+
+En modo FM, la señal del modulador (OSC 2) desvía la fase del portador
+(OSC 1). La muestra del modulador \(m[k] \in [-1, 1]\) genera una desviación
+de fase en radianes:
+
+\[
+  \varphi_{\text{PM}}[k] = m[k] \cdot A_{\text{FM}} \cdot 2\pi
+\]
+
+donde \(A_{\text{FM}} \in [0, 1]\) es el parámetro "FM Amt". La fase efectiva
+del portador queda:
+
+\[
+  \varphi_{\text{eff}}[k] = \varphi_1[k] + \frac{\varphi_{\text{PM}}[k]}{2\pi}
+  \pmod{1}
+\]
+
+Este esquema es equivalente a la modulación de fase (PM), íntimamente
+relacionada con la FM clásica (Chowning, 1973).
+
+2.4  Hard-Sync
+------------------------------------------------------------------------
+
+En modo Sync, OSC 1 actúa como maestro y OSC 2 como esclavo. Cada vez que
+la fase de OSC 1 supera 1.0 (wrap-around), la fase de OSC 2 se reinicia a 0:
+
+  \[\text{si } \varphi_1 \text{ hace wrap-around} \Rightarrow \varphi_2 \leftarrow 0\]
+
+Si la frecuencia de OSC 2 (\(f_2\)) es mayor que la de OSC 1 (\(f_1\)), el
+esclavo completa múltiples ciclos por período del maestro, generando un
+espectro con componentes en \(n \cdot f_1\) donde \(n = \lfloor f_2/f_1 \rfloor\).
+
+2.5  Ring Modulation
+------------------------------------------------------------------------
+
+En modo Ring, la salida es el producto puntual de las dos señales:
+
+\[
+  y[k] = x_1[k] \cdot x_2[k]
+\]
+
+Si \(x_1 = \cos(2\pi f_1 k/f_s)\) y \(x_2 = \cos(2\pi f_2 k/f_s)\), la
+identidad trigonométrica produce:
+
+\[
+  y[k] = \frac{1}{2}\left[\cos\!\left(2\pi \frac{f_1+f_2}{f_s} k\right)
+                         + \cos\!\left(2\pi \frac{|f_1-f_2|}{f_s} k\right)\right]
+\]
+
+generando frecuencias de suma y diferencia. El modo Mix no está presente
+en el resultado; el knob Osc Mix no afecta a este modo.
+
+2.6  Modo Mix lineal
+------------------------------------------------------------------------
+
+En modo Mix (y Sync para el balance de amplitudes):
+
+\[
+  y[k] = (1 - \alpha) \cdot x_1[k] + \alpha \cdot x_2[k]
+\]
+
+donde \(\alpha = \text{OscMix} \in [0, 1]\) puede ser modulado por LFOs y
+la MOD ENV, siendo efectivamente:
+
+\[
+  \alpha_{\text{eff}}[k] = \text{clip}_{[0,1]}\!\left(\alpha + \delta_{\text{mix}}[k]\right)
+\]
+
+2.7  Polifonía y modelo de unísono
+------------------------------------------------------------------------
+
+El motor gestiona 8 voces polifónicas independientes (juce::Synthesiser con
+8 instancias de SynthVoice). Cada voz contiene hasta 7 instancias de OscData
+para cada oscilador principal (kMaxUnison = 7) más un sub-oscilador (OscData sub).
+
+El detune de unísono se distribuye simétricamente entre las \(U \in [1,7]\)
+voces activas. Para la voz \(u \in \{0, \ldots, U-1\}\):
+
+\[
+  t_u = \frac{2u}{U-1} - 1 \quad \in [-1, +1]
+\]
+
+\[
+  \Delta c_u = t_u \cdot D \quad [\text{centésimas}]
+\]
+
+donde \(D\) es el parámetro "Unison Detune". La voz central (\(u = (U-1)/2\)
+con \(U\) impar) recibe \(\Delta c = 0\) (afinación perfecta).
+
+Las \(U\) muestras de unísono se normalizan para evitar sobre-amplificación:
+
+\[
+  x_{\text{norm}}[k] = \frac{1}{\sqrt{U}} \sum_{u=0}^{U-1} x_u[k]
+\]
+
+La normalización por \(1/\sqrt{U}\) conserva la potencia media estadística
+de la señal en lugar de la amplitud pico.
+
+[PLACEHOLDER — DIAGRAMA DE BLOQUES: Insertar aquí un diagrama de flujo de
+señal para una voz individual, mostrando la cadena:
+  OSC1[u0..u6] → normalizacion → Combiner (Mix/Ring/Sync/FM) →
+  + SubOSC → FilterData (IIR biquad) → AMP_ENV · Vel · Gain → buffer output]
+
+2.8  Pitch Wheel y Glide
+------------------------------------------------------------------------
+
+El pitch wheel MIDI cubre el rango [0, 16383] con centro en 8192. La
+desviación en semitonos es:
+
+\[
+  \Delta s_{\text{PW}} = \frac{\text{PW} - 8192}{8192} \cdot 2 \quad [\text{semitonos}]
+\]
+
+El glide se implementa mediante juce::SmoothedValue<float> operando sobre
+la nota MIDI en semitonos con un tiempo de rampa configurable \(T_g \in [0, 2]\,\text{s}\).
+La nota glidada en el instante \(k\) es:
+
+\[
+  n_g[k] = n_g[k-1] + \frac{n_{\text{target}} - n_g[k-1]}{\tau_g \cdot f_s}
+  \qquad (\text{aproximación discreta})
+\]
+
+La frecuencia real del oscilador incorpora este offset instantáneo antes de
+calcular el incremento de fase, garantizando un portamento suave muestra a
+muestra sin discontinuidades de fase.
+
+
+================================================================================
+3. MODULACIÓN POR BAJA FRECUENCIA Y ENVOLVENTES
+================================================================================
+
+3.1  LFO: acumulación de fase y formas de onda
+------------------------------------------------------------------------
+
+Cada LFO (LfoData) es un oscilador de baja frecuencia implementado por
+acumulación de fase idéntica a los osciladores de audio, pero sin antialiasing
+(innecesario a frecuencias subaudibles):
+
+\[
+  \Delta\varphi_{\text{LFO}} = \frac{f_{\text{LFO}}}{f_s}
+  \quad f_{\text{LFO}} \in [0.01, 30] \text{ Hz}
+\]
+
+\[
+  \varphi_{\text{LFO}}[k+1] = \varphi_{\text{LFO}}[k] + \Delta\varphi_{\text{LFO}}
+  \pmod{1}
+\]
+
+Las formas de onda son análogas a las de los osciladores de audio (Sine,
+Triangle, Saw, Square). La forma S&H (Sample & Hold) genera un valor
+aleatorio uniforme \(s_{\text{SH}} \sim \mathcal{U}(-1, 1)\) en cada
+cruce de fase ascendente (wrap-around).
+
+La señal de modulación aplicada al destino es:
+
+\[
+  m_{\text{LFO}}[k] = x_{\text{LFO}}[k] \cdot \text{Depth}_{\text{LFO}}
+\]
+
+Los nueve destinos posibles y sus escalas de aplicación son:
+
+  Pitch       : \(+m \cdot 12\) semitonos   → hasta ±1 octava
+  Osc1 PW     : \(+m \cdot 0.45\)           → modulación del ciclo de trabajo
+  Osc2 PW     : \(+m \cdot 0.45\)
+  Amp         : \(+m\)                       → [0, 2] (ampMix clipado)
+  Mix         : \(+m \cdot 0.5\)            → desplaza el crossfade ±0.5
+  FM Amt      : \(+m\)
+  Cutoff      : interpretado en octavas, \(f_{\text{eff}} = f_c \cdot 2^{4m}\)
+  Reso        : \(+m \cdot 6\)              → hasta ±6 en la Q normalizada
+
+3.2  Envolventes ADSR
+------------------------------------------------------------------------
+
+Las envolventes de amplitud (AMP ENV) y de modulación (MOD ENV) se
+implementan mediante juce::ADSR, que sigue el modelo estándar de cuatro
+segmentos:
+
+  Attack:   \(g[k]\) sube de 0 a 1 con una rampa lineal en \(T_A\) segundos.
+  Decay:    \(g[k]\) decrece de 1 a \(S\) de forma exponencial en \(T_D\) segundos.
+  Sustain:  \(g[k] = S \in [0, 1]\) mientras la nota está sostenida.
+  Release:  \(g[k]\) decrece de \(S\) a 0 de forma exponencial en \(T_R\) segundos.
+
+El nivel de amplitud en cada muestra de la fase de release sigue:
+
+\[
+  g[k] = g[k-1] \cdot e^{-1/(T_R \cdot f_s)}
+\]
+
+Los parámetros ADSR se declaran en el APVTS con un NormalisableRange de
+factor de sesgo (skew) de 0.5:
+
+\[
+  t_{\text{real}} = t_{\text{min}} \cdot \left(\frac{t_{\text{max}}}{t_{\text{min}}}\right)^{v^{1/0.5}}
+\]
+
+donde \(v \in [0,1]\) es el valor normalizado del knob. Este sesgo de 0.5
+comprime los valores bajos del rango y expande los altos, produciendo una
+escala perceptivamente logarítmica: pequeños movimientos del knob en la
+zona baja dan cambios finos, mientras que la zona alta varía de forma más
+rápida. Esto es apropiado para tiempos de envolvente donde los valores
+cortos (< 20 ms) son perceptivamente más sensibles que los largos.
+
+La envolvente de amplitud se combina con la sensibilidad a la velocidad:
+
+\[
+  G[k] = g_{\text{AMP}}[k] \cdot \text{velFactor} \cdot (1 + m_{\text{amp}}[k])
+         \cdot G_{\text{master}} \cdot 0.5
+\]
+
+donde \(\text{velFactor} = \text{jmap}(V_{\text{sens}}, 1.0, v_{\text{MIDI}})\)
+interpola linealmente entre 1 (sensibilidad nula) y la velocidad MIDI
+normalizada (sensibilidad total), y el factor 0.5 previene el clipping
+con unísono de varias voces.
+
+
+================================================================================
+4. PROCESAMIENTO DE FILTRADO (FilterData)
+================================================================================
+
+4.1  Filtro IIR biquad de segundo orden
+------------------------------------------------------------------------
+
+El filtrado se implementa mediante un filtro de respuesta al impulso
+infinita (IIR) biquad de segundo orden (juce::dsp::IIR::Filter<float>),
+cuya función de transferencia en el dominio z es:
+
+\[
+  H(z) = \frac{b_0 + b_1 z^{-1} + b_2 z^{-2}}
+              {1  + a_1 z^{-1} + a_2 z^{-2}}
+\]
+
+Los coeficientes \(\{b_0, b_1, b_2, a_1, a_2\}\) se calculan a partir de
+los parámetros Cutoff (\(f_c\)) y Resonance (\(Q\)) mediante las fórmulas
+de diseño bilineal estándar (Zölzer, 2008), delegadas en la API de JUCE:
+
+  juce::dsp::IIR::Coefficients<float>::makeLowPass(fs, fc, Q)
+  juce::dsp::IIR::Coefficients<float>::makeHighPass(fs, fc, Q)
+  juce::dsp::IIR::Coefficients<float>::makeBandPass(fs, fc, Q)
+  juce::dsp::IIR::Coefficients<float>::makeNotch(fs, fc, Q)
+
+Para el filtro paso bajo de Butterworth de segundo orden, los coeficientes
+son (con \(\omega_c = 2\pi f_c / f_s\) y la transformada bilineal):
+
+\[
+  K = \tan\!\left(\frac{\omega_c}{2}\right), \quad
+  \text{norm} = \frac{1}{1 + K/Q + K^2}
+\]
+
+\[
+  b_0 = K^2 \cdot \text{norm}, \quad
+  b_1 = 2 b_0, \quad
+  b_2 = b_0
+\]
+
+\[
+  a_1 = 2(K^2 - 1) \cdot \text{norm}, \quad
+  a_2 = (1 - K/Q + K^2) \cdot \text{norm}
+\]
+
+La estructura de cómputo sigue la forma directa II transpuesta para
+minimizar acumulación de errores de punto flotante.
+
+4.2  Key Tracking y modulación del corte
+------------------------------------------------------------------------
+
+La frecuencia de corte efectiva en cada muestra incorpora el key tracking
+y las señales de modulación:
+
+\[
+  f_{c,\text{eff}}[k] = \text{clip}_{[20,\,20000]}\!\left(
+    f_c \cdot 2^{\,\Delta s_{\text{KT}} / 12} \cdot 2^{\,4 \cdot m_{\text{cut}}[k]}
+  \right) \quad [\text{Hz}]
+\]
+
+donde:
+\[
+  \Delta s_{\text{KT}} = (n_{\text{MIDI}} - 69) \cdot K_T
+\]
+con \(K_T \in [0, 1]\) el parámetro Key Track (0 = sin tracking, 1 = tracking
+completo a 1 semitono por semitono de la nota), y \(m_{\text{cut}}[k]\) es
+la suma de contribuciones de LFO y MOD ENV al destino Cutoff, escalada a
+4 octavas de rango máximo de modulación.
+
+4.3  Drive: saturación analógica (tanh)
+------------------------------------------------------------------------
+
+Antes del filtrado IIR, se aplica una saturación suave mediante la función
+tangente hiperbólica, que emula la saturación suave de etapas analógicas:
+
+\[
+  x_{\text{drv}}[k] = x[k] \cdot D
+\]
+
+\[
+  y_{\text{sat}}[k] = \frac{\tanh(x_{\text{drv}}[k])}{\tanh(D)}
+\]
+
+donde \(D \in [1, 12]\) es el parámetro Drive. La normalización por
+\(\tanh(D)\) garantiza que la ganancia de paso unidad se preserva a la
+frecuencia de referencia, independientemente del valor de Drive.
+
+La función \(\tanh\) tiene la propiedad de comprimir simétricamente los picos
+sin introducir discontinuidades, generando armónicos impares que enriquecen
+el timbre de forma musically convincente.
+
+4.4  Visualizador de respuesta en frecuencia
+------------------------------------------------------------------------
+
+El visualizador FilterResponseVisualizer calcula la respuesta en magnitud
+del filtro para 256 frecuencias equidistribuidas en escala logarítmica entre
+\(f_{\min} = 20\) Hz y \(f_{\max} = f_s / 2\):
+
+\[
+  f_i = f_{\min} \cdot \left(\frac{f_{\max}}{f_{\min}}\right)^{i/256},
+  \quad i = 0, \ldots, 256
+\]
+
+Para cada frecuencia, se evalúa la función de transferencia en el eje
+unitario del plano z:
+
+\[
+  |H(f_i)| = \left|H\!\left(e^{\,j 2\pi f_i / f_s}\right)\right|
+\]
+
+delegando en juce::dsp::IIR::Coefficients<double>::getMagnitudeForFrequency(),
+que evalúa el polinomio complejo en \(z = e^{j\omega}\):
+
+\[
+  |H(e^{j\omega})| = \left|\frac{b_0 + b_1 e^{-j\omega} + b_2 e^{-j2\omega}}
+                                 {1  + a_1 e^{-j\omega} + a_2 e^{-j2\omega}}\right|
+\]
+
+El resultado en dB es:
+
+\[
+  |H|_{\text{dB}}(f_i) = 20 \log_{10}|H(f_i)|
+\]
+
+clampeado al rango \([-36, +18]\) dB para la representación gráfica.
+
+[PLACEHOLDER — GRÁFICO: Insertar aquí una imagen de la respuesta en frecuencia
+del filtro paso bajo a diferentes valores de resonancia (Q = 0.7, 2, 5, 10)
+para ilustrar el pico de resonancia y la pendiente de 12 dB/octava.]
+
+
+================================================================================
+5. CADENA DE EFECTOS ESPACIALES Y TEMPORALES (EffectsChain)
+================================================================================
+
+La cadena de efectos procesa el buffer mezclado post-síntesis en tres etapas
+seriales: Chorus → Delay → Reverb. Cada etapa puede activarse o desactivarse
+independientemente (bypass). El buffer de entrada/salida es estéreo.
+
+[PLACEHOLDER — DIAGRAMA DE FLUJO: Insertar aquí un diagrama de bloques
+mostrando la ruta serial:
+  [Buffer estéreo post-síntesis]
+    → [Chorus ON/OFF] → [Delay ON/OFF] → [Reverb ON/OFF]
+    → [Salida al DAW] + [ScopeBuffer]]
+
+5.1  Chorus (juce::dsp::Chorus)
+------------------------------------------------------------------------
+
+El chorus se implementa mediante la clase juce::dsp::Chorus, que modula
+la longitud de una línea de retardo mediante un LFO interno. El retardo
+modulado genera pequeñas variaciones de tono (detuning) que se suman a la
+señal directa, ensanchando el sonido. El retardo central está fijado en
+7 ms (valor estándar para chorus suave que evita efecto flanger).
+
+Parámetros expuestos:
+  Rate  (\(f_{\text{LFO}}\)):   velocidad del LFO interno, en Hz.
+  Depth (\(d\)):                 profundidad de modulación del retardo.
+  Feedback (\(\beta\)):          retroalimentación de la salida húmeda.
+  Mix (\(\alpha\)):              balance señal seca / procesada.
+
+La salida del chorus en el instante \(k\) puede modelarse como:
+
+\[
+  y_{\text{chorus}}[k] = (1 - \alpha)\,x[k]
+    + \alpha\,x\!\left[k - \tau_c - d \cdot \sin(2\pi f_{\text{LFO}} k/f_s)\right]
+\]
+
+donde \(\tau_c = 7 \text{ ms} \cdot f_s\) es el retardo central fijo en muestras.
+
+5.2  Delay estéreo con feedback (juce::dsp::DelayLine)
+------------------------------------------------------------------------
+
+El delay se implementa con dos líneas de retardo independientes para los
+canales izquierdo y derecho (delayL, delayR de tipo
+juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear>),
+con un máximo de 2 segundos de retardo.
+
+El procesamiento por muestra sigue el esquema de feedback echoes:
+
+\[
+  y_L[k] = \text{delay}_L[k - \tau]
+\]
+\[
+  \text{delay}_L \leftarrow x_L[k] + \beta \cdot y_L[k]
+\]
+\[
+  \text{out}_L[k] = (1 - \alpha_D)\,x_L[k] + \alpha_D\,y_L[k]
+\]
+
+donde \(\tau\) es el tiempo de retardo en muestras, \(\beta \in [0, 0.95]\)
+el feedback y \(\alpha_D \in [0, 1]\) el mix. La acumulación de feedback
+genera una serie de ecos geométricamente decreciente:
+
+\[
+  |y[k - n\tau]| = \beta^n \cdot |x[k]|
+\]
+
+La amplitud del n-ésimo eco decrece como \(\beta^n\), siendo el tiempo de
+decaimiento (nivel -60 dB):
+
+\[
+  T_{60} = \frac{-3 \cdot \tau}{\log_{10}(\beta)} \quad [\text{s}]
+\]
+
+Los tres parámetros de control (tiempo, feedback, mix) se suavizan mediante
+juce::SmoothedValue<float> con una rampa de 50 ms para evitar artefactos de
+clic al cambiar el tiempo de retardo en tiempo real.
+
+5.3  Reverb (juce::dsp::Reverb)
+------------------------------------------------------------------------
+
+La reverb está implementada mediante juce::dsp::Reverb, que encapsula el
+algoritmo de Schroeder/Moorer: una red de filtros peine (comb filters) en
+paralelo seguidos de filtros de dispersión (allpass filters) en serie.
+
+El modelo de sala de Schroeder combina \(N_c = 4\) filtros peine paralelos
+(comb) con retroalimentación:
+
+\[
+  H_{\text{comb},i}(z) = \frac{z^{-L_i}}{1 - g_i \, z^{-L_i}}
+\]
+
+donde \(L_i\) son los retardos de cada filtro peine (cuidadosamente elegidos
+como números no múltiplos entre sí para evitar resonancias periódicas) y
+\(g_i\) el gain de feedback, relacionado con el tiempo de caída:
+
+\[
+  g_i = 10^{-3 L_i / (T_{60} \cdot f_s)}
+\]
+
+La señal de los filtros peine se suma y pasa por 2 filtros allpass en serie:
+
+\[
+  H_{\text{AP}}(z) = \frac{-g + z^{-L}}{1 - g \, z^{-L}}
+\]
+
+que aumentan la densidad de la cola sin añadir coloración tonal.
+
+Los parámetros expuestos controlan:
+  roomSize → escala los retardos \(L_i\) y los gains \(g_i\) conjuntamente.
+  damping  → añade un filtro paso bajo dentro del bucle de feedback de cada
+             filtro peine, emulando la absorción de altas frecuencias.
+  width    → controla la decorrelación estéreo (mezcla de señales left/right).
+  mix      → balance señal seca / reverberada (wetLevel y dryLevel del APVTS).
+
+
+================================================================================
+6. SINCRONIZACIÓN INTER-THREAD Y VISUALIZACIÓN EFICIENTE (ScopeBuffer)
+================================================================================
+
+6.1  Problema de sincronización audio-GUI
+------------------------------------------------------------------------
+
+El hilo de audio (audio callback) es de tiempo real: está sujeto a
+restricciones estrictas de latencia y no puede bloquearse ni esperar.
+El hilo de GUI (message thread) necesita acceder a muestras de audio
+para renderizar el osciloscopio y el analizador de espectro. La solución
+estándar es un buffer circular (ring buffer) sin bloqueos (lock-free).
+
+6.2  Arquitectura del ScopeBuffer
+------------------------------------------------------------------------
+
+El ScopeBuffer es un buffer circular SPSC (Single-Producer Single-Consumer)
+implementado con:
+
+  - Un array estático de \(N = 4096\) floats:
+      \[\text{data}[N], \quad N = 2^{12}\]
+
+  - Un índice de escritura atómico:
+      \[\text{writePos} \in \mathbb{Z}_N, \quad \text{tipo: std::atomic<int>}\]
+
+  - La frecuencia de muestreo como std::atomic<double> para que el visualizador
+    pueda calcular escalas de tiempo.
+
+La capacidad de 4096 muestras a 44100 Hz representa aproximadamente 93 ms de
+audio, suficiente para múltiples períodos de las frecuencias más bajas audibles.
+La potencia de dos permite el enmascarado eficiente con AND bit a bit:
+
+\[
+  \text{index} = \text{writePos} \mathbin{\&} (\text{N} - 1)
+  \quad \text{(evita la operación módulo)}
+\]
+
+6.3  Operación de escritura (hilo de audio)
+------------------------------------------------------------------------
+
+El productor (hilo de audio) escribe una muestra con:
+
+\begin{verbatim}
+  void push(float s) noexcept {
+    int w = writePos.load(std::memory_order_relaxed);
+    data[w] = s;
+    writePos.store((w + 1) & Mask, std::memory_order_release);
+  }
+\end{verbatim}
+
+La semántica memory_order_release garantiza que la escritura de data[w]
+es visible para cualquier hilo que lea writePos con memory_order_acquire
+o más fuerte.
+
+6.4  Operación de lectura (hilo de GUI)
+------------------------------------------------------------------------
+
+El consumidor (hilo de GUI) lee las últimas \(n\) muestras con:
+
+\begin{verbatim}
+  void copyLastN(float* dest, int N) const noexcept {
+    int w = writePos.load(std::memory_order_acquire);
+    for (int i = 0; i < N; ++i)
+      dest[i] = data[(w - N + i) & Mask];
+  }
+\end{verbatim}
+
+La adquisición de writePos con memory_order_acquire garantiza visibilidad
+de todas las escrituras del productor previas al store con release.
+
+6.5  Garantías de seguridad
+------------------------------------------------------------------------
+
+El diseño es correcto bajo el modelo de memoria de C++11/14/17 para la
+combinación SPSC (un solo escritor, un solo lector):
+
+  - No se usan mutex ni semáforos: cero riesgo de inversión de prioridad
+    o priority inversion en el hilo de audio.
+  - No hay race condition porque solo un hilo escribe en writePos y solo
+    otro lo lee.
+  - Las operaciones de lectura son coherentes: si el lector comienza a
+    leer justo mientras el escritor actualiza, obtiene o el valor anterior
+    o el nuevo; nunca un valor intermedio (los float son escrituras atómicas
+    en plataformas x86/ARM con alineación correcta).
+
+La única situación de potencial incoherencia es "tearing" en el caso de
+que el lector lea a mitad de una ráfaga de escritura, obteniendo muestras
+desactualizadas. Esto es aceptable para un visualizador porque no produce
+artefactos audibles ni corrupción de estado: en el peor caso, el osciloscopio
+muestra el período anterior, lo cual es imperceptible a 20–30 fps de redibujado.
+
+6.6  Uso del ScopeBuffer en los visualizadores
+------------------------------------------------------------------------
+
+Los componentes OscilloscopeComponent y SpectrumComponent corren un timer
+a 30 fps (timerCallback). En cada tick:
+
+  1. Copian las últimas N muestras del ScopeBuffer (N ≈ 1024 para el
+     osciloscopio, N = 4096 para la FFT).
+  2. El osciloscopio aplica trigger de nivel cruzando cero ascendente
+     para estabilizar la forma de onda.
+  3. El analizador de espectro aplica una ventana Hann y calcula la FFT
+     mediante juce::dsp::FFT (radix-2 Cooley-Tukey):
+     \[
+       X[k] = \sum_{n=0}^{N-1} x[n] \cdot w[n] \cdot e^{-j 2\pi kn/N}
+     \]
+     donde \(w[n] = 0.5\left(1 - \cos\!\tfrac{2\pi n}{N}\right)\) es la ventana de Hann.
+  4. Las magnitudes espectrales se promedian suavemente con el fotograma
+     anterior para reducir el parpadeo visual.
+
+Esta arquitectura garantiza que el hilo de audio nunca espera al GUI y que
+el GUI nunca accede a estructuras internas del motor de audio, cumpliendo
+el principio fundamental del procesamiento de audio en tiempo real.
+
+
+================================================================================
+FIN DE LA DOCUMENTACIÓN TÉCNICA
+================================================================================

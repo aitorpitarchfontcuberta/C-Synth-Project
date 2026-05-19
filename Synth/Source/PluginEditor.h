@@ -44,8 +44,8 @@ private:
     public:
         OscillatorsPage(juce::AudioProcessorValueTreeState& apvts, ParamInfoManager* info)
             : osc1(apvts, "OSC 1", "OSC1", info),
-              osc2(apvts, "OSC 2", "OSC2", info),
-              mixer(apvts)
+              osc2(apvts, "OSC 2", "OSC2", info, juce::Colours::orange),
+              mixer(apvts, info)
         {
             addAndMakeVisible(osc1);
             addAndMakeVisible(osc2);
@@ -69,8 +69,8 @@ private:
     {
     public:
         ModulationPage(juce::AudioProcessorValueTreeState& apvts, ParamInfoManager* info)
-            : lfo1(apvts, "LFO 1", "LFO1"),
-              lfo2(apvts, "LFO 2", "LFO2"),
+            : lfo1(apvts, "LFO 1", "LFO1", info),
+              lfo2(apvts, "LFO 2", "LFO2", info),
               modEnv(apvts, info)
         {
             addAndMakeVisible(lfo1);
@@ -99,7 +99,7 @@ private:
     {
     public:
         MasterEnvelopePage(juce::AudioProcessorValueTreeState& apvts, ParamInfoManager* info)
-            : master(apvts), ampAdsr(apvts, info)
+            : master(apvts, info), ampAdsr(apvts, info)
         {
             addAndMakeVisible(master);
             addAndMakeVisible(ampAdsr);
@@ -136,7 +136,8 @@ private:
     class FxPage : public juce::Component
     {
     public:
-        FxPage(juce::AudioProcessorValueTreeState& apvts) : fx(apvts)
+        FxPage(juce::AudioProcessorValueTreeState& apvts, ParamInfoManager* info)
+            : fx(apvts, info)
         {
             addAndMakeVisible(fx);
         }
@@ -148,7 +149,7 @@ private:
     OscillatorsPage    page1 { audioProcessor.apvts, &infoManager };
     ModulationPage     page2 { audioProcessor.apvts, &infoManager };
     FilterPage         page5 { audioProcessor.apvts, audioProcessor.scopeBuffer, &infoManager };
-    FxPage             page6 { audioProcessor.apvts };
+    FxPage             page6 { audioProcessor.apvts, &infoManager };
     MasterEnvelopePage page4 { audioProcessor.apvts, &infoManager };
 
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };

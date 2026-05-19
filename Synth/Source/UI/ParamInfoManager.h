@@ -4,9 +4,15 @@
     ParamInfoManager.h
     Author: Aitor
 
-    Gestor del sistema de informacion de parametros. Cada slider/combo se
-    registra via attachTo(). Cuando recibe un click derecho, abre un
-    ParamInfoPanel flotante encima del componente raiz indicado.
+    Gestor del sistema de informacion didactica.
+    - attachTo(slider/combo, paramID): click derecho abre el panel del
+      componente con la seccion del parametro expandida.
+    - attachComponentBackground(component, componentKey): click derecho en
+      el "fondo" del componente abre el panel del componente con todas las
+      secciones cerradas.
+
+    Usa prefijos en componentID ('P:' para parametros, 'C:' para fondo) para
+    distinguir entre ambos casos.
 
   ==============================================================================
 */
@@ -22,20 +28,25 @@ public:
     ParamInfoManager();
     ~ParamInfoManager() override;
 
-    // Indica el componente que servira de contenedor para el panel popup.
     void setParentForPanel(juce::Component* parent);
 
-    // Registra un componente (Slider, ComboBox...) con su paramID.
+    // Registra un control individual (slider, combo). Click derecho abrira
+    // el panel del componente con la seccion correspondiente expandida.
     void attachTo(juce::Component& target, const juce::String& paramID);
 
-    // Cierra el panel si esta abierto.
+    // Registra el "fondo" de un componente. Click derecho en una zona del
+    // componente que no este capturada por un hijo, abrira el panel con
+    // todas las secciones cerradas.
+    void attachComponentBackground(juce::Component& target, const juce::String& componentKey);
+
     void closePanel();
 
 private:
-    // MouseListener
     void mouseDown(const juce::MouseEvent& e) override;
-
-    void showPanelFor(const juce::String& paramID, const juce::MouseEvent& sourceEvent);
+    void showPanelForParam(const juce::String& paramID, const juce::MouseEvent& e);
+    void showPanelForComponent(const juce::String& componentKey, const juce::MouseEvent& e);
+    void showPanelInternal(const juce::String& componentKey, int sectionIndex,
+                           const juce::MouseEvent& sourceEvent);
 
     juce::Component* parentForPanel = nullptr;
     std::unique_ptr<ParamInfoPanel> currentPanel;

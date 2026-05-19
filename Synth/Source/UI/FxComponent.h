@@ -14,10 +14,13 @@
 
 #include <JuceHeader.h>
 
+class ParamInfoManager;
+
 class FxComponent : public juce::Component
 {
 public:
-    explicit FxComponent(juce::AudioProcessorValueTreeState& apvts);
+    explicit FxComponent(juce::AudioProcessorValueTreeState& apvts,
+                         ParamInfoManager* infoManager = nullptr);
     ~FxComponent() override;
 
     void paint(juce::Graphics&) override;

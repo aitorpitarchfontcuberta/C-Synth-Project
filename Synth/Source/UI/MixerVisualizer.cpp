@@ -143,12 +143,12 @@ void MixerVisualizer::paint(juce::Graphics& g)
         else        { tracePath.lineTo(x, y); }
     }
 
-    g.setColour(juce::Colour(0xff7a9dff));
+    g.setColour(juce::Colours::purple);
     g.strokePath(tracePath, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved));
 
     // Pequena etiqueta del modo en la esquina
     const char* modeNames[] = { "MIX", "RING", "SYNC", "FM" };
-    g.setColour(juce::Colour(0xff7a9dff).withAlpha(0.85f));
+    g.setColour(juce::Colours::purple.withAlpha(0.85f));
     g.setFont(juce::Font(10.0f, juce::Font::bold));
     g.drawText(modeNames[juce::jlimit(0, 3, mode)],
                bounds.toNearestInt().reduced(6, 4),

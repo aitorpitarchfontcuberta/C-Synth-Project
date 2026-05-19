@@ -97,16 +97,16 @@ void FilterResponseVisualizer::paint(juce::Graphics& g)
     fillPath.lineTo(x0, y1);
     fillPath.closeSubPath();
 
-    g.setColour(juce::Colour(0xff8effc1).withAlpha(0.18f));
+    g.setColour(juce::Colours::lightgreen.withAlpha(0.18f));
     g.fillPath(fillPath);
 
-    g.setColour(juce::Colour(0xff8effc1));
+    g.setColour(juce::Colours::lightgreen);
     g.strokePath(response, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved));
 
     // Marcador vertical en el cutoff
     {
         const float fx = xForFreq(juce::jlimit(fMin, fMax, cutoff));
-        g.setColour(juce::Colour(0xff8effc1).withAlpha(0.55f));
+        g.setColour(juce::Colours::lightgreen.withAlpha(0.55f));
         g.drawVerticalLine((int) fx, y0, y1);
 
         g.setColour(juce::Colours::white);
@@ -129,13 +129,13 @@ void FilterResponseVisualizer::paint(juce::Graphics& g)
 
     // Esquina con info
     const char* typeNames[] = { "LP", "HP", "BP", "Notch" };
-    g.setColour(juce::Colour(0xff8effc1));
+    g.setColour(juce::Colours::lightgreen);
     g.setFont(juce::Font(10.0f, juce::Font::bold));
     g.drawText("FILTER " + juce::String(typeNames[juce::jlimit(0, 3, type)]),
                bounds.toNearestInt().reduced(8, 4),
                juce::Justification::topLeft);
 
-    g.setColour(juce::Colour(0xff8effc1).withAlpha(0.7f));
+    g.setColour(juce::Colours::lightgreen.withAlpha(0.7f));
     g.setFont(juce::Font(9.5f));
     juce::String cutoffStr = cutoff >= 1000.0f
         ? juce::String(cutoff / 1000.0f, 2) + " kHz"

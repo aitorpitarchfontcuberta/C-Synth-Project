@@ -8,12 +8,14 @@
 
 #include <JuceHeader.h>
 #include "MasterComponent.h"
+#include "ParamInfoManager.h"
 
-MasterComponent::MasterComponent(juce::AudioProcessorValueTreeState& apvts)
+MasterComponent::MasterComponent(juce::AudioProcessorValueTreeState& apvts,
+                                 ParamInfoManager* infoManager)
 {
     titleLabel.setText("MASTER", juce::dontSendNotification);
     titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff7a9dff));
+    titleLabel.setColour(juce::Label::textColourId, juce::Colours::yellow);
     addAndMakeVisible(titleLabel);
 
     juce::StringArray modes { "Poly","Mono","Legato" };
@@ -55,6 +57,18 @@ MasterComponent::MasterComponent(juce::AudioProcessorValueTreeState& apvts)
     addAndMakeVisible(*velVis);
     addAndMakeVisible(*glideVis);
     addAndMakeVisible(*unisonVis);
+
+    if (infoManager != nullptr)
+    {
+        infoManager->attachComponentBackground(*this, "MASTER");
+        infoManager->attachTo(gainSlider,    "MASTER_GAIN");
+        infoManager->attachTo(velSlider,     "VEL_SENS");
+        infoManager->attachTo(glideSlider,   "GLIDE");
+        infoManager->attachTo(voiceModeBox,  "VOICE_MODE");
+        infoManager->attachTo(unisonSlider,  "UNISON_VOICES");
+        infoManager->attachTo(detuneSlider,  "UNISON_DETUNE");
+        infoManager->attachTo(spreadSlider,  "UNISON_SPREAD");
+    }
 }
 
 MasterComponent::~MasterComponent() {}

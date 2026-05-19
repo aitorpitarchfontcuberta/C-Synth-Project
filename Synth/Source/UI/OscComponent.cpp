@@ -13,13 +13,14 @@
 OscComponent::OscComponent(juce::AudioProcessorValueTreeState& apvts,
                            const juce::String& titleText,
                            const juce::String& paramPrefix,
-                           ParamInfoManager* infoManager)
-    : title(titleText)
+                           ParamInfoManager* infoManager,
+                           juce::Colour colour)
+    : title(titleText), accentColour(colour)
 {
     titleLabel.setText(title, juce::dontSendNotification);
     titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
     titleLabel.setJustificationType(juce::Justification::centredLeft);
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff7a9dff));
+    titleLabel.setColour(juce::Label::textColourId, accentColour);
     addAndMakeVisible(titleLabel);
 
     waveLabel.setText("Wave", juce::dontSendNotification);
@@ -38,7 +39,7 @@ OscComponent::OscComponent(juce::AudioProcessorValueTreeState& apvts,
         apvts,
         paramPrefix + "WAVETYPE",
         paramPrefix + "PW",
-        juce::Colour(0xff7a9dff),
+        accentColour,
         WaveformVisualizer::Mode::Oscillator,
         paramPrefix + "OCTAVE",
         paramPrefix + "SEMI",
@@ -65,12 +66,25 @@ OscComponent::OscComponent(juce::AudioProcessorValueTreeState& apvts,
 
     if (infoManager != nullptr)
     {
+        infoManager->attachComponentBackground(*this, "OSC");
         infoManager->attachTo(oscWaveSelector, paramPrefix + "WAVETYPE");
         infoManager->attachTo(octaveSlider,    paramPrefix + "OCTAVE");
         infoManager->attachTo(semiSlider,      paramPrefix + "SEMI");
         infoManager->attachTo(fineSlider,      paramPrefix + "FINE");
         infoManager->attachTo(pwSlider,        paramPrefix + "PW");
     }
+
+    // Activacion/desactivacion visual del knob Pulse W segun el tipo de onda.
+    // El indice 4 corresponde a "Pulse".
+    auto updatePulseWidthEnabled = [this]()
+    {
+        const int idx = oscWaveSelector.getSelectedItemIndex();
+        const bool pulseSelected = (idx == 4);
+        pwSlider.setEnabled(pulseSelected);
+        pwLabel .setEnabled(pulseSelected);
+    };
+    oscWaveSelector.onChange = updatePulseWidthEnabled;
+    updatePulseWidthEnabled();
 }
 
 OscComponent::~OscComponent() {}
@@ -132,7 +146,7 @@ void OscComponent::setSliderParams(juce::Slider& s)
 {
     s.setSliderStyle(juce::Slider::SliderStyle::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 14);
-    s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colour(0xff7a9dff));
+    s.setColour(juce::Slider::rotarySliderFillColourId,    accentColour);
     s.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff3a3a50));
     s.setColour(juce::Slider::thumbColourId,               juce::Colours::white);
     s.setColour(juce::Slider::textBoxTextColourId,         juce::Colours::white);

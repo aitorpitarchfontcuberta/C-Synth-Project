@@ -8,12 +8,14 @@
 
 #include <JuceHeader.h>
 #include "MixerComponent.h"
+#include "ParamInfoManager.h"
 
-MixerComponent::MixerComponent(juce::AudioProcessorValueTreeState& apvts)
+MixerComponent::MixerComponent(juce::AudioProcessorValueTreeState& apvts,
+                               ParamInfoManager* infoManager)
 {
     titleLabel.setText("MIXER", juce::dontSendNotification);
     titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff7a9dff));
+    titleLabel.setColour(juce::Label::textColourId, juce::Colours::purple);
     addAndMakeVisible(titleLabel);
 
     juce::StringArray modes { "Mix","Ring","Sync","FM" };
@@ -28,9 +30,10 @@ MixerComponent::MixerComponent(juce::AudioProcessorValueTreeState& apvts)
     addAndMakeVisible(subWaveBox);
     setLabelParams(subWaveLabel, "Sub Wave");
 
-    setSliderParams(mixSlider,      juce::Colour(0xff7a9dff));
-    setSliderParams(fmSlider,       juce::Colour(0xffffaa55));
-    setSliderParams(subLevelSlider, juce::Colour(0xffff7a9d));
+    setSliderParams(mixSlider,      juce::Colours::purple);
+    setSliderParams(fmSlider,       juce::Colours::purple);
+    setSliderParams(subLevelSlider, juce::Colours::purple);
+    mixSlider.setLookAndFeel(&mixKnobLnf);
 
     setLabelParams(mixLabel,      "Osc Mix");
     setLabelParams(fmLabel,       "FM Amt");
@@ -47,9 +50,22 @@ MixerComponent::MixerComponent(juce::AudioProcessorValueTreeState& apvts)
 
     mixBar = std::make_unique<MixBarVisualizer>(apvts, "OSC_MIX");
     addAndMakeVisible(*mixBar);
+
+    if (infoManager != nullptr)
+    {
+        infoManager->attachComponentBackground(*this, "MIXER");
+        infoManager->attachTo(modeBox,        "OSC_MODE");
+        infoManager->attachTo(subWaveBox,     "SUB_WAVE");
+        infoManager->attachTo(mixSlider,      "OSC_MIX");
+        infoManager->attachTo(fmSlider,       "FM_AMOUNT");
+        infoManager->attachTo(subLevelSlider, "SUB_LEVEL");
+    }
 }
 
-MixerComponent::~MixerComponent() {}
+MixerComponent::~MixerComponent()
+{
+    mixSlider.setLookAndFeel(nullptr);
+}
 
 void MixerComponent::paint(juce::Graphics& g)
 {

@@ -11,12 +11,15 @@
 #include <JuceHeader.h>
 #include "LfoVisualizer.h"
 
+class ParamInfoManager;
+
 class LfoComponent : public juce::Component
 {
 public:
     LfoComponent(juce::AudioProcessorValueTreeState& apvts,
                  const juce::String& titleText,
-                 const juce::String& paramPrefix);
+                 const juce::String& paramPrefix,
+                 ParamInfoManager* infoManager = nullptr);
     ~LfoComponent() override;
 
     void paint(juce::Graphics&) override;

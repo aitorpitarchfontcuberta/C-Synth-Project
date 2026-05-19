@@ -1,0 +1,522 @@
+================================================================================
+         MANUAL DE USUARIO — SINTETIZADOR SUSTRACTIVO DIDÁCTICO
+                         (VST3 — JUCE Framework)
+================================================================================
+
+Versión del documento: 1.0
+Idioma: Español
+Dirigido a: Productores musicales y diseñadores de sonido
+
+
+================================================================================
+1. INTRODUCCIÓN
+================================================================================
+
+Este sintetizador es un instrumento virtual de tipo sustractivo diseñado con
+un propósito educativo sin renunciar a la potencia expresiva. Su objetivo
+principal es que el usuario comprenda intuitivamente los conceptos fundamentales
+de la síntesis de sonido: osciladores, filtros, envolventes, modulación y
+efectos. Para ello, cada sección incorpora visualizadores gráficos en tiempo
+real que reaccionan a los parámetros mientras se ajustan.
+
+Características principales:
+  - Dos osciladores principales (OSC 1 y OSC 2) con seis formas de onda cada uno.
+  - Sub-oscilador con seis formas de onda a una octava por debajo.
+  - Cuatro modos de combinación entre osciladores: Mix, Ring, Sync y FM.
+  - Hasta 7 voces de unísono por oscilador.
+  - Dos LFOs de modulación con cinco formas de onda y nueve destinos.
+  - Envolvente de modulación (MOD ENV) y envolvente de amplitud (AMP ENV).
+  - Filtro multimodo (paso bajo, paso alto, paso banda, notch) con drive analógico.
+  - Cadena de efectos serial: Chorus → Delay → Reverb.
+  - Sistema didáctico de información por clic derecho en cualquier parámetro.
+  - Gestión de presets de fábrica y de usuario con barra de presets.
+
+El plugin carga como instrumento VST3 en cualquier DAW compatible (Ableton
+Live, Reaper, Cubase, etc.) o puede probarse en el JUCE AudioPluginHost.
+
+
+================================================================================
+2. ARQUITECTURA DEL FLUJO DE SEÑAL
+================================================================================
+
+La señal audio sigue el siguiente recorrido, de izquierda a derecha:
+
+  [MIDI Input]
+       │
+       ▼
+  [Sintetizador: 8 voces polifónicas]
+       │
+       ├── [OSC 1] ──┐
+       │              ├── [Combiner: Mix / Ring / Sync / FM]
+       ├── [OSC 2] ──┘         │
+       │                       ▼
+       ├── [Sub-OSC] ──────► [Suma]
+       │                       │
+       │                  [Filtro por voz]
+       │                       │
+       │                  [AMP ENV + Velocity]
+       │                       │
+       ▼                  [Acumulación en buffer]
+  [Mezcla de 8 voces]
+       │
+       ▼
+  [Cadena de Efectos Global]
+       ├── CHORUS
+       ├── DELAY
+       └── REVERB
+            │
+            ▼
+       [Salida estéreo → DAW]
+            │
+            ▼
+       [ScopeBuffer → Osciloscopio / Espectro en pantalla]
+
+Puntos clave:
+  - Cada una de las 8 voces procesa de forma independiente sus osciladores y
+    su filtro. Los efectos se aplican globalmente sobre la mezcla final.
+  - Los LFOs y la MOD ENV actúan por voz, modulando sus destinos muestra a
+    muestra durante el renderizado.
+  - El osciloscopio y el analizador de espectro leen la señal final post-efectos
+    a través de un buffer circular seguro entre hilos.
+
+
+================================================================================
+3. GUÍA DE PANELES DE CONTROL
+================================================================================
+
+------------------------------------------------------------------------
+3.1  OSC 1 y OSC 2 — Osciladores principales
+------------------------------------------------------------------------
+
+Cada oscilador dispone de los siguientes controles:
+
+  WAVE (Forma de onda)
+    Selecciona la forma de onda generada. Las opciones son:
+      • Sine      — Onda sinusoidal pura, sin armónicos superiores. Sonido
+                    suave y limpio. Útil para bajos, pads suaves o portadoras FM.
+      • Triangle  — Armónicos impares con caída de 1/n². Más brillante que el
+                    seno, más suave que la sierra. Buen punto medio.
+      • Saw       — Sierra: todos los armónicos (1/n). Sonido rico y brillante,
+                    ideal para cuerdas, leads y bajos agresivos.
+      • Square    — Cuadrada: armónicos impares (1/n). Sonido hueco y nasal,
+                    típico de clarinetes o leads retro.
+      • Pulse     — Variante de la onda cuadrada cuyo ciclo de trabajo es
+                    ajustable con el knob "Pulse W". Al cambiar el ancho del
+                    pulso se obtienen timbres desde cuadrado (50%) hasta muy
+                    agudo y fino (valores extremos).
+      • Noise     — Ruido blanco aleatorio. Útil para percusiones, efectos
+                    de viento o capas de textura.
+
+    El visualizador bajo el selector muestra en tiempo real la forma de onda
+    resultante, incluyendo el efecto del ancho de pulso.
+
+  OCTAVE (-4 a +4)
+    Desplaza la afinación del oscilador en octavas completas. Cada paso dobla
+    o divide la frecuencia. Permite subir o bajar dramáticamente el registro.
+
+  SEMI (-12 a +12 semitonos)
+    Afinación en semitonos. 12 semitonos equivalen a una octava. Útil para
+    intervalos armónicos entre OSC 1 y OSC 2 (quintas, terceras, etc.).
+
+  FINE (-100 a +100 centésimas)
+    Microafinación en centésimas de semitono. Valores pequeños entre los dos
+    osciladores crean efectos de "batido" (chorus natural) muy ricos.
+
+  PULSE W (0.05 a 0.95)
+    Solo activo cuando la forma de onda es "Pulse". Controla el ciclo de
+    trabajo: 0.5 = onda cuadrada estándar; valores alejados del centro
+    producen timbres más delgados y agudos. El knob se desactiva visualmente
+    cuando no se usa Pulse.
+
+CONSEJO: Afinar OSC 2 unos pocos centésimas por encima o debajo de OSC 1
+crea un efecto de chorus natural muy efectivo. Prueba ±7 ct.
+
+------------------------------------------------------------------------
+3.2  MIXER — Mezclador y modulación inter-oscilador
+------------------------------------------------------------------------
+
+  MODE (Modo de combinación)
+    Define cómo se mezclan OSC 1 y OSC 2:
+
+      • Mix    — Crossfade lineal entre los dos osciladores. El knob Osc Mix
+                 controla la proporción (izquierda = 100% OSC1, derecha =
+                 100% OSC2). Es el modo más predecible y musical.
+      • Ring   — Modulación en anillo: el resultado es el producto de ambas
+                 señales. Genera frecuencias de suma y diferencia, creando
+                 timbres metálicos e inarmónicos. El knob Osc Mix no afecta
+                 al resultado en este modo.
+      • Sync   — Hard-sync: OSC 2 (esclavo) se reinicia cada vez que OSC 1
+                 (maestro) completa un ciclo. Si OSC 2 está afinado por encima
+                 de OSC 1, se obtienen timbres ricos con picos espectrales
+                 característicos de los sintetizadores de los años 80.
+      • FM     — Modulación de frecuencia: OSC 2 modula la fase de OSC 1.
+                 El parámetro FM Amt controla la profundidad de la modulación.
+                 Genera espectros complejos similares a instrumentos de viento
+                 o campanas.
+
+  Osc Mix (0 a 1)
+    En modos Mix y Sync, controla el balance entre OSC 1 y OSC 2. El track
+    del knob se colorea en naranja (nivel activo/OSC2) y azul (OSC1) para
+    indicar visualmente hacia dónde apunta el balance.
+
+  FM Amt (0 a 1)
+    Solo efectivo en modo FM. Cuanto mayor sea el valor, más complejo y
+    agresivo será el timbre. A valores bajos produce un enriquecimiento suave.
+
+  SUB WAVE
+    Selecciona la forma de onda del sub-oscilador, que suena siempre una
+    octava por debajo de la nota tocada.
+
+  Sub Lvl (0 a 1)
+    Nivel del sub-oscilador. Añadir sub-oscilador refuerza el grave de
+    cualquier patch sin cambiar su carácter armónico.
+
+  El visualizador central muestra la forma de onda resultante de la
+  combinación actual en tiempo real. La etiqueta en la esquina indica
+  el modo activo.
+
+  La barra de mezcla horizontal muestra la proporción OSC1 (azul) / OSC2
+  (naranja) de manera visual e inmediata.
+
+------------------------------------------------------------------------
+3.3  LFO 1 y LFO 2 — Osciladores de baja frecuencia
+------------------------------------------------------------------------
+
+Los LFOs modulan parámetros a frecuencias subaudibles (0.01 Hz a 30 Hz),
+generando movimiento y animación en el sonido.
+
+  DEST (Destino)
+    Selecciona qué parámetro modula el LFO. Opciones:
+      • None      — LFO desactivado. Los controles se atenúan visualmente.
+      • Pitch     — Modula el tono en semitonos (vibrato). Profundidad
+                    máxima equivale a ±12 semitonos (±1 octava).
+      • Osc1 PW   — Modula el ancho de pulso de OSC 1 (solo audible con Pulse).
+      • Osc2 PW   — Modula el ancho de pulso de OSC 2.
+      • Amp       — Modula la amplitud (tremolo).
+      • Mix       — Modula el balance Osc Mix (barrido automático entre OSCs).
+      • FM Amt    — Modula la cantidad de FM (timbre variable dinámicamente).
+      • Cutoff    — Modula la frecuencia de corte del filtro (wah automático).
+      • Reso      — Modula la resonancia del filtro.
+
+  WAVE (Forma de onda del LFO)
+    • Sine       — Modulación suave y periódica. Ideal para vibrato y tremolo.
+    • Triangle   — Similar al seno, con transiciones ligeramente más angulosas.
+    • Saw        — Subida gradual y bajada instantánea. Genera barridos rítmicos.
+    • Square     — Alternancia entre dos valores. Modula en escalones (trill, etc.).
+    • S&H        — Sample & Hold: cambia a un valor aleatorio en cada ciclo.
+                   Crea modulaciones impredecibles y robóticas.
+
+  RATE (0.01 a 30 Hz)
+    Velocidad de oscilación del LFO. Valores muy bajos (< 0.5 Hz) producen
+    movimientos lentos y envolventes. Valores altos (> 8 Hz) generan efectos
+    más percusivos o de trémolo rápido.
+
+  DEPTH (0 a 1)
+    Profundidad de la modulación. Cuanto mayor sea el valor, más pronunciado
+    será el efecto sobre el destino seleccionado.
+
+  El visualizador animado muestra la forma de onda del LFO con un cursor
+  móvil que indica la fase actual. El marcador blanco sigue la onda.
+  Si el destino es "None", el visualizador se atenúa.
+
+CONSEJO: Usa LFO 1 en Sine → Cutoff para crear un filtro wah automático
+suave. Usa LFO 2 en S&H → Pitch para efectos de ciencia ficción.
+
+------------------------------------------------------------------------
+3.4  MOD ENV — Envolvente de modulación
+------------------------------------------------------------------------
+
+La envolvente de modulación aplica una curva ADSR de una sola pasada a
+cualquier destino de modulación. A diferencia de los LFOs, la MOD ENV
+se dispara una vez por nota y no se repite.
+
+  DEST — Mismo conjunto de destinos que los LFOs.
+
+  ATTACK (0 a 5 s)
+    Tiempo que tarda la envolvente en subir de 0 al nivel máximo tras
+    pulsar una nota. Un ataque largo en el Cutoff crea un efecto de filtro
+    que se abre lentamente.
+
+  DECAY (0 a 5 s)
+    Tiempo de descenso desde el nivel máximo hasta el nivel de sustain.
+
+  SUSTAIN (0 a 1)
+    Nivel al que se mantiene la señal mientras la nota está sostenida.
+    En 1.0, la envolvente permanece en el máximo indefinidamente.
+
+  RELEASE (0 a 5 s)
+    Tiempo de desvanecimiento desde el nivel de sustain hasta cero una
+    vez que se suelta la nota.
+
+  DEPTH (-1 a +1 o 0 a 1 según destino)
+    Controla cuánto afecta la envolvente al destino. Valores negativos
+    invierten la curva (el filtro se cierra al atacar, por ejemplo).
+
+  El visualizador en tiempo real muestra la curva ADSR geométrica y se
+  actualiza al cambiar cualquier parámetro. Los cinco puntos nodales
+  (inicio, pico, sustain-inicio, sustain-fin, silencio) se marcan en blanco.
+
+------------------------------------------------------------------------
+3.5  AMP ENV — Envolvente de amplitud
+------------------------------------------------------------------------
+
+La AMP ENV controla el volumen de cada nota a lo largo del tiempo. Es
+fundamental para definir el carácter percusivo o sostenido de un sonido.
+
+  ATTACK  — Tiempo de subida del volumen al atacar la nota.
+  DECAY   — Tiempo de bajada desde el pico hasta el sustain.
+  SUSTAIN — Nivel de volumen mantenido mientras la tecla está pulsada.
+  RELEASE — Tiempo de desvanecimiento al soltar la tecla.
+
+  Patrones típicos:
+    • Pad suave:    A lento, D medio, S alto, R largo.
+    • Piano:        A muy corto, D medio-largo, S bajo, R medio.
+    • Percusión:    A mínimo, D corto, S 0, R mínimo.
+    • Pluck:        A mínimo, D medio, S bajo, R corto.
+
+  El visualizador muestra la curva en tiempo real. Las escalas de tiempo
+  se comprimidas logarítmicamente para que valores extremos sigan siendo
+  legibles en pantalla.
+
+------------------------------------------------------------------------
+3.6  FILTER — Filtro multimodo
+------------------------------------------------------------------------
+
+El filtro es uno de los elementos definitorios de la síntesis sustractiva.
+Elimina o resalta frecuencias de la señal de entrada.
+
+  TYPE (Tipo de filtro)
+    • LP (Paso bajo)   — Deja pasar las frecuencias por debajo del corte y
+                         atenúa las superiores. Produce sonidos más oscuros
+                         conforme se baja el Cutoff. El tipo más común.
+    • HP (Paso alto)   — Deja pasar las frecuencias por encima del corte.
+                         Elimina el grave, útil para colchones o efectos hi-hat.
+    • BP (Paso banda)  — Solo deja pasar una banda centrada en el Cutoff.
+                         Produce un sonido nasal y "telefónico".
+    • Notch            — Elimina una banda estrecha (lo opuesto al BP).
+                         Crea un hueco espectral característico.
+
+  CUTOFF (20 Hz a 20 000 Hz)
+    Frecuencia de corte. Es el parámetro más expresivo del filtro: modularlo
+    en tiempo real (con un LFO, la MOD ENV o el pitch wheel) define gran
+    parte del carácter dinámico del sonido.
+
+  RESO (Resonancia, 0.1 a 12)
+    Eleva una cresta en torno a la frecuencia de corte. A valores bajos
+    aporta calidez; a valores altos crea el característico "pico" o "squelch"
+    de los sintetizadores clásicos. Con LP, valores muy altos pueden llevar
+    el filtro a la autooscilación.
+
+  DRIVE (1 a 12)
+    Añade saturación suave (tanh) antes del filtro, emulando el carácter
+    cálido y ligeramente distorsionado de los filtros analógicos. A valores
+    altos produce clip armónico claramente audible.
+
+  KEY TRACK (0 a 1)
+    Si está activo, la frecuencia de corte sube y baja siguiendo el tono de
+    la nota tocada. Con Key Track en 1.0, el filtro se desplaza exactamente
+    en la misma proporción que la nota, manteniendo un timbre consistente
+    en todo el teclado. Con 0, el corte es fijo independientemente de la nota.
+
+  VISUALIZADOR DE RESPUESTA EN FRECUENCIA
+    La pantalla grande muestra la curva de respuesta del filtro (dB en función
+    de la frecuencia) actualizada en tiempo real. La línea vertical punteada
+    indica la frecuencia de corte actual. Las etiquetas de frecuencia (100 Hz,
+    1 kHz, 10 kHz) sirven como referencia.
+
+    Cómo leerla:
+      - El eje horizontal va de 20 Hz (izquierda) a 20 kHz (derecha), en escala
+        logarítmica.
+      - El eje vertical representa la ganancia en dB. La línea horizontal
+        central es 0 dB (sin atenuación ni amplificación).
+      - El área coloreada debajo de la curva y la línea son del color de la
+        sección (verde claro) para facilitar la lectura.
+
+CONSEJO: Prueba RESO alto con un LFO en Cutoff para crear el clásico filtro
+wah o "wobble" del bass. TYPE = LP, RESO ~ 6–8, LFO Sine a ~0.5 Hz.
+
+------------------------------------------------------------------------
+3.7  FX — Cadena de efectos
+------------------------------------------------------------------------
+
+Los tres efectos se procesan en serie: Chorus → Delay → Reverb. Cada uno
+tiene un botón ON/OFF independiente y controles específicos. El visualizador
+a la izquierda de cada bloque muestra gráficamente el efecto activo.
+
+  ■ CHORUS
+    Crea una sensación de amplitud y movimiento duplicando y modulando
+    ligeramente la señal en el tiempo.
+
+    RATE (Hz)   — Velocidad de la modulación interna. Valores bajos crean
+                  ensanchamiento sutil; valores altos producen vibrato audible.
+    DEPTH       — Profundidad de la modulación de retardo. A más profundidad,
+                  más pronunciado el efecto.
+    Fb          — Retroalimentación (feedback). Aumenta la resonancia y el
+                  color del chorus.
+    Mix         — Mezcla entre la señal seca y el chorus procesado.
+
+    El visualizador muestra la señal original (gris) y la señal modulada
+    (azul claro) con el desfase característico del chorus.
+
+  ■ DELAY
+    Eco temporal que repite la señal con un retardo ajustable.
+
+    Time (ms)   — Tiempo de retardo entre repeticiones, de 0 a 2000 ms.
+                  Prueba sincronizar este valor con el tempo del proyecto.
+    Fb          — Cuánto se retroalimenta el eco para crear colas más largas.
+                  Valores cercanos a 0.95 producen ecos muy largos y densos.
+    Mix         — Balance entre la señal seca y el eco.
+
+    El visualizador muestra impulsos decrecientes (ecos) distribuidos en el
+    tiempo. El primer impulso (blanco) es la señal original; los siguientes
+    (azul claro) son las repeticiones.
+
+  ■ REVERB
+    Simulación de un espacio acústico mediante reflexiones densas.
+
+    Size        — Tamaño de la sala simulada. Valores altos producen colas
+                  de reverb muy largas (salas grandes o catedrales).
+    Damp        — Amortiguamiento de las altas frecuencias en la cola de
+                  reverb. Simula superficies absorbentes (alfombras, cortinas).
+    Width       — Amplitud estéreo de la reverb. En 0 es mono; en 1 es
+                  estéreo pleno.
+    Mix         — Proporción de señal reverberada en la salida.
+
+    El visualizador muestra reflexiones dispersas cuya densidad y altura
+    varían con Size y Damp en tiempo real.
+
+------------------------------------------------------------------------
+3.8  MASTER — Sección maestra
+------------------------------------------------------------------------
+
+  VOICE (Modo de voz)
+    • Poly    — Polifonía completa: hasta 8 notas simultáneas.
+    • Mono    — Solo una voz activa. Cada nota nueva interrumpe la anterior.
+                Los osciladores se reinician al atacar.
+    • Legato  — Una voz, pero si la nota anterior sigue sostenida, la nueva
+                hereda la envolvente sin rearrancarla (glide fluido).
+
+  GAIN (0 a 2)
+    Volumen general de salida. Ajusta el nivel final antes de la cadena de
+    efectos. Evita superar 1.0 si quieres mantener el headroom.
+
+  VEL (Sensibilidad a la velocidad)
+    Controla cuánto afecta la velocidad MIDI al volumen de la nota. En 1.0,
+    el volumen es completamente dependiente de la velocidad. En 0, todas las
+    notas suenan igual de fuerte. El visualizador muestra la curva de respuesta.
+
+  GLIDE (0 a 2 s)
+    Tiempo de portamento: la frecuencia se desliza gradualmente de una nota
+    a la siguiente en lugar de saltar. Especialmente expresivo en modo Mono
+    o Legato. El visualizador muestra la curva de glide.
+
+  UNISON (1 a 7 voces)
+    Número de instancias internas del oscilador que suenan simultáneamente
+    con pequeños desafinamientos entre sí, creando el efecto de "unísono"
+    o supersaw. El visualizador de unísono muestra las voces distribuidas.
+
+  DETUNE (centésimas)
+    Desafinación máxima entre voces de unísono. Las voces se distribuyen
+    simétricamente: con 7 voces y 10 ct de detune, la voz central suena
+    en afinación perfecta y las extremas a ±10 ct.
+
+  SPREAD (0 a 1)
+    Amplitud estéreo del unísono. Distribuye las voces en el campo estéreo.
+    Solo efectivo con 2 o más canales de salida.
+
+
+================================================================================
+4. SISTEMA DE INFORMACIÓN DE PARÁMETROS (CLIC DERECHO)
+================================================================================
+
+Esta es la característica más didáctica del sintetizador. Al hacer clic
+derecho sobre cualquier knob, selector o botón de la interfaz, se abre
+una ventana flotante con información detallada sobre ese parámetro.
+
+La ventana incluye:
+  - NOMBRE DEL PARÁMETRO y a qué sección pertenece.
+  - DESCRIPCIÓN: qué hace el parámetro y por qué es importante.
+  - EFECTO AL SUBIR: qué ocurre sonoramente al aumentar el valor.
+  - EFECTO AL BAJAR: qué ocurre al disminuirlo.
+  - CONSEJOS: sugerencias de uso práctico y combinaciones recomendadas.
+  - SUBELEMENTOS: algunos parámetros tienen información expandida sobre
+    sus subparámetros o casos especiales (desplegable).
+
+La ventana se cierra automáticamente al hacer clic fuera de ella o pulsando
+Escape. Puede abrirse sobre cualquier parámetro de cualquier pestaña.
+
+FLUJO DE USO RECOMENDADO PARA APRENDER:
+  1. Carga el preset "Init" o cualquier preset de fábrica.
+  2. Ajusta un knob que no conozcas y haz clic derecho en él.
+  3. Lee la descripción y prueba los extremos del rango.
+  4. Observa el visualizador correspondiente mientras cambias el valor.
+  5. Repite con cada sección hasta familiarizarte con el instrumento.
+
+
+================================================================================
+5. GESTIÓN DE PRESETS
+================================================================================
+
+------------------------------------------------------------------------
+5.1  Barra de presets
+------------------------------------------------------------------------
+
+En la parte superior de la interfaz se encuentra la barra de presets, que
+muestra en todo momento el nombre del preset activo y su categoría.
+
+Controles de la barra:
+  ◄  (Anterior)  — Carga el preset anterior en la lista.
+  ►  (Siguiente) — Carga el preset siguiente en la lista.
+  Nombre del preset — Muestra el preset actual. Si ha sido modificado pero
+                      no guardado, aparece un indicador de cambios (*).
+  SAVE            — Guarda el estado actual sobrescribiendo el preset de
+                    usuario activo (no aplica a presets de fábrica).
+  SAVE AS...      — Guarda el estado actual con un nombre nuevo como preset
+                    de usuario.
+
+------------------------------------------------------------------------
+5.2  Presets de fábrica
+------------------------------------------------------------------------
+
+El sintetizador incluye una colección de presets de fábrica organizados
+por categorías (Lead, Pad, Bass, Keys, FX, etc.). Estos presets no pueden
+sobrescribirse: son de solo lectura y sirven como punto de partida.
+
+Para cargar un preset de fábrica:
+  1. Usa los botones ◄ y ► para navegar por la lista.
+  2. Al llegar al preset deseado se carga automáticamente.
+
+------------------------------------------------------------------------
+5.3  Presets de usuario
+------------------------------------------------------------------------
+
+Para guardar tu propio sonido:
+  1. Diseña el patch que deseas conservar.
+  2. Pulsa "SAVE AS..." en la barra de presets.
+  3. Introduce un nombre y confirma.
+  4. El preset se guarda en disco como archivo XML en la carpeta:
+       [AppData]\AitorPitarchFontcuberta\Synth\Presets\
+
+Para sobrescribir un preset de usuario existente:
+  - Asegúrate de que el preset de usuario está activo y pulsa "SAVE".
+
+Para eliminar o renombrar presets de usuario:
+  - Esta operación está disponible desde el menú contextual de la barra
+    de presets (clic derecho sobre el nombre del preset).
+
+Los presets de usuario aparecen al final de la lista, tras todos los
+presets de fábrica, ordenados alfabéticamente.
+
+------------------------------------------------------------------------
+5.4  Nota sobre la carga de presets en el DAW
+------------------------------------------------------------------------
+
+El estado del sintetizador se guarda y recupera automáticamente con el
+proyecto del DAW. Cada vez que abres tu proyecto, el plugin recupera
+exactamente el sonido que tenías configurado. Esto funciona mediante
+el mecanismo estándar VST3 (getStateInformation / setStateInformation).
+
+
+================================================================================
+FIN DEL MANUAL DE USUARIO
+================================================================================

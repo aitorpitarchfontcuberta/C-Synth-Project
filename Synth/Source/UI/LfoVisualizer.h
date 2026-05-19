@@ -29,6 +29,9 @@ public:
                   juce::Colour curveColour);
     ~LfoVisualizer() override;
 
+    // Controla si el LFO se ve "activo" (color/playhead pleno) o "apagado".
+    void setActive(bool active);
+
     void paint(juce::Graphics&) override;
 
 private:
@@ -42,6 +45,7 @@ private:
     // Estado de la animacion (interna, no del LFO real)
     float animPhase = 0.0f;
     juce::int64 lastTimeMs = 0;
+    bool isActive = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LfoVisualizer)
 };

@@ -24,6 +24,15 @@ LfoVisualizer::~LfoVisualizer()
     stopTimer();
 }
 
+void LfoVisualizer::setActive(bool active)
+{
+    if (isActive != active)
+    {
+        isActive = active;
+        repaint();
+    }
+}
+
 float LfoVisualizer::renderWave(int waveType, float phase)
 {
     phase -= std::floor(phase);
@@ -46,17 +55,24 @@ float LfoVisualizer::renderWave(int waveType, float phase)
 
 void LfoVisualizer::timerCallback()
 {
-    // Avanzar la fase animada segun el tiempo real y el rate actual
-    const float rate = apvtsRef.getRawParameterValue(rID)->load();
-    const auto  now  = juce::Time::currentTimeMillis();
-    const float dt   = (float)(now - lastTimeMs) / 1000.0f;
-    lastTimeMs = now;
+    // Avanzar la fase solo si el LFO esta activo (dest != None)
+    if (isActive)
+    {
+        const float rate = apvtsRef.getRawParameterValue(rID)->load();
+        const auto  now  = juce::Time::currentTimeMillis();
+        const float dt   = (float)(now - lastTimeMs) / 1000.0f;
+        lastTimeMs = now;
 
-    // Para que la animacion sea didactica pero no mareante con rates altos,
-    // limitamos visualmente la velocidad del playhead a 4 ciclos/segundo aprox.
-    const float visualRate = juce::jlimit(0.01f, 4.0f, rate);
-    animPhase += visualRate * dt;
-    animPhase -= std::floor(animPhase);
+        const float visualRate = juce::jlimit(0.01f, 4.0f, rate);
+        animPhase += visualRate * dt;
+        animPhase -= std::floor(animPhase);
+    }
+    else
+    {
+        // Mantener el contador de tiempo al dia para que cuando se reactive
+        // el playhead no salte abruptamente.
+        lastTimeMs = juce::Time::currentTimeMillis();
+    }
 
     repaint();
 }
@@ -104,19 +120,20 @@ void LfoVisualizer::paint(juce::Graphics& g)
         else        { wavePath.lineTo(x, y); }
     }
 
-    // Si depth == 0, dibujamos atenuado para indicar que el LFO no tiene efecto
-    g.setColour(colour.withAlpha(depth > 0.001f ? 1.0f : 0.35f));
+    // Atenuacion combinada: inactivo, o depth=0
+    const float waveAlpha = isActive ? (depth > 0.001f ? 1.0f : 0.35f) : 0.25f;
+    g.setColour(colour.withAlpha(waveAlpha));
     g.strokePath(wavePath, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved));
 
-    // Playhead: linea vertical que se mueve a lo largo de la onda
+    // Playhead solo si esta activo
+    if (isActive)
     {
-        const float playheadFracInVisible = animPhase; // [0, 1)
+        const float playheadFracInVisible = animPhase;
         const float px = juce::jmap(playheadFracInVisible, 0.0f, 1.0f, x0, x1);
 
         g.setColour(juce::Colours::white.withAlpha(0.55f));
         g.drawVerticalLine((int)px, bounds.getY() + 4, bounds.getBottom() - 4);
 
-        // Punto que sigue la onda en la posicion del playhead
         const float vAtPlayhead = renderWave(waveType, playheadFracInVisible * numCycles);
         const float py = midY - vAtPlayhead * amplitudeY;
         g.setColour(juce::Colours::white);

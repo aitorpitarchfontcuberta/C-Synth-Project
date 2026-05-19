@@ -18,11 +18,12 @@ AdsrComponent::AdsrComponent(juce::AudioProcessorValueTreeState& apvts,
 {
     titleLabel.setText("AMP ENV", juce::dontSendNotification);
     titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff7a9dff));
+    titleLabel.setColour(juce::Label::textColourId, juce::Colours::turquoise);
     addAndMakeVisible(titleLabel);
 
     // Visualizador en tiempo real
-    visualizer = std::make_unique<AdsrVisualizer>(apvts);
+    visualizer = std::make_unique<AdsrVisualizer>(apvts, "ATTACK", "DECAY", "SUSTAIN", "RELEASE",
+                                                  juce::Colours::turquoise);
     addAndMakeVisible(*visualizer);
 
     // Etiquetas de cada knob
@@ -48,6 +49,7 @@ AdsrComponent::AdsrComponent(juce::AudioProcessorValueTreeState& apvts,
 
     if (infoManager != nullptr)
     {
+        infoManager->attachComponentBackground(*this, "AMP_ENV");
         infoManager->attachTo(attackSlider,  "ATTACK");
         infoManager->attachTo(decaySlider,   "DECAY");
         infoManager->attachTo(sustainSlider, "SUSTAIN");
@@ -111,7 +113,7 @@ void AdsrComponent::setSliderParams(juce::Slider& slider)
 {
     slider.setSliderStyle(juce::Slider::SliderStyle::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 18);
-    slider.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colour(0xff7a9dff));
+    slider.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colours::turquoise);
     slider.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff3a3a50));
     slider.setColour(juce::Slider::thumbColourId,               juce::Colours::white);
     slider.setColour(juce::Slider::textBoxTextColourId,         juce::Colours::white);

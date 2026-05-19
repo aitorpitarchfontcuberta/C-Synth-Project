@@ -23,7 +23,8 @@ public:
     OscComponent(juce::AudioProcessorValueTreeState& apvts,
                  const juce::String& titleText,
                  const juce::String& paramPrefix,
-                 ParamInfoManager* infoManager = nullptr);
+                 ParamInfoManager* infoManager = nullptr,
+                 juce::Colour colour = juce::Colour(0xff4d88ff));
     ~OscComponent() override;
 
     void paint(juce::Graphics&) override;
@@ -33,6 +34,7 @@ private:
     void setSliderParams(juce::Slider& slider);
     void setLabelParams(juce::Label& label, const juce::String& text);
 
+    juce::Colour accentColour;
     juce::String title;
     juce::Label  titleLabel;
     juce::Label  waveLabel;

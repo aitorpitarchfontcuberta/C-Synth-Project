@@ -16,7 +16,7 @@ FilterComponent::FilterComponent(juce::AudioProcessorValueTreeState& apvts,
 {
     titleLabel.setText("FILTER", juce::dontSendNotification);
     titleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff8effc1));
+    titleLabel.setColour(juce::Label::textColourId, juce::Colours::lightgreen);
     addAndMakeVisible(titleLabel);
 
     juce::StringArray types { "LP","HP","BP","Notch" };
@@ -48,6 +48,7 @@ FilterComponent::FilterComponent(juce::AudioProcessorValueTreeState& apvts,
 
     if (infoManager != nullptr)
     {
+        infoManager->attachComponentBackground(*this, "FILTER");
         infoManager->attachTo(typeBox,        "FILTER_TYPE");
         infoManager->attachTo(cutoffSlider,   "FILTER_CUTOFF");
         infoManager->attachTo(resSlider,      "FILTER_RES");
@@ -107,7 +108,7 @@ void FilterComponent::setSliderParams(juce::Slider& s)
 {
     s.setSliderStyle(juce::Slider::SliderStyle::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 16);
-    s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colour(0xff8effc1));
+    s.setColour(juce::Slider::rotarySliderFillColourId,    juce::Colours::lightgreen);
     s.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff3a3a50));
     s.setColour(juce::Slider::thumbColourId,               juce::Colours::white);
     s.setColour(juce::Slider::textBoxTextColourId,         juce::Colours::white);
