@@ -3,4 +3,5 @@
 **/Synth/Builds
 **/Synth/JuceLibraryCode
 **/.DS_Store
-**PARAMETROS
+.claude/
+claude/
